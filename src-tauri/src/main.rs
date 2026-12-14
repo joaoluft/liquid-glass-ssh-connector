@@ -232,6 +232,28 @@ fn clip_write(text: String) {
     }
 }
 
+/// Open a web link in the user's default Windows browser. Only http(s)/mailto, so text printed by a
+/// remote server can never make the app launch a local program or file.
+#[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    let u = url.trim();
+    let lower = u.to_ascii_lowercase();
+    let ok = (lower.starts_with("https://") || lower.starts_with("http://") || lower.starts_with("mailto:"))
+        && u.len() <= 8192
+        && !u.chars().any(|c| c.is_control() || c.is_whitespace() || c == '"');
+    if !ok {
+        return Err("Link não suportado".into());
+    }
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let (verb, file) = (wide("open"), wide(u));
+    let r = unsafe {
+        ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL)
+    };
+    if r as isize > 32 { Ok(()) } else { Err("Não foi possível abrir o navegador".into()) }
+}
+
 /// While minimized, tell WebView2 it is hidden (stops painting, throttles timers) and ask it to trim
 /// memory; restore both when the window comes back. SSH sessions keep running in the Rust side.
 fn set_background_mode(wv: &tauri::WebviewWindow, hidden: bool) {
@@ -276,7 +298,8 @@ fn main() {
             fetch_history,
             startup_connect,
             clip_read,
-            clip_write
+            clip_write,
+            open_url
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Resized(_) = event {

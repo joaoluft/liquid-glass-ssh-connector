@@ -28,6 +28,8 @@ const I = {
   undo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
   pinOff: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v4.5" fill="none"/><path d="M8.5 3.5h7l-1 6 3 3.5h-11l3-3.5z"/></svg>',
   trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9.5 7V4.5h5V7M6 7l1 13h10l1-13"/></svg>',
+  copyAll: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 8.5V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5"/><path d="M11.5 12.5h6M11.5 16.5h6"/></svg>',
+  link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4L12 5.6"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/></svg>',
   selectAll: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="3 3"><rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/></svg>',
   eraser: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 21-3.5-3.5a1.5 1.5 0 0 1 0-2.1L14 4.9a1.5 1.5 0 0 1 2.1 0l4 4a1.5 1.5 0 0 1 0 2.1L10 21zM21 21H10M8.5 10.5l5 5"/></svg>',
   gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
@@ -303,6 +305,7 @@ function createSession(sid, host) {
       <span class="gitchip" data-r="git" hidden></span>
       <span class="grow"></span>
       <button class="pbtn" data-r="find" title="Buscar no terminal (Ctrl+Shift+F)">${I.search}</button>
+      <button class="pbtn" data-r="copyall" title="Copiar todo o terminal (Ctrl+Shift+C sem seleção)">${I.copyAll}</button>
       <button class="pbtn" data-r="key" title="Gera uma chave e instala no servidor: próximas conexões sem senha">${I.key}<span class="lbl">Login sem senha</span></button>
       <button class="pbtn" data-r="re" title="Reconectar">${I.redo}</button>
       <button class="pbtn" data-r="off" title="Desconectar">${I.power}</button>
@@ -331,10 +334,21 @@ function createSession(sid, host) {
     macOptionIsMeta: true,
     rightClickSelectsWord: false,
     allowProposedApi: true, // search highlights (decorations) + result count
+    // OSC 8 hyperlinks (ls --hyperlink, gcc, Claude Code…) open in the Windows browser, no confirm dialog
+    linkHandler: {
+      activate: (e, uri) => clickLink(e, uri),
+      hover: (e, uri) => { linkHover.uri = uri; },
+      leave: () => { linkHover.uri = null; },
+    },
   });
+  const linkHover = { uri: null };
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
-  term.loadAddon(new WebLinksAddon.WebLinksAddon());
+  // plain URLs on screen (also when wrapped over several lines): click opens them in the Windows browser
+  term.loadAddon(new WebLinksAddon.WebLinksAddon((e, uri) => clickLink(e, uri), {
+    hover: (e, uri) => { linkHover.uri = uri; },
+    leave: () => { linkHover.uri = null; },
+  }));
   const search = new SearchAddon.SearchAddon({ highlightLimit: 2000 });
   term.loadAddon(search);
   term.open($(".term", pane));
@@ -350,13 +364,14 @@ function createSession(sid, host) {
     } catch (e) { console.warn("WebGL indisponível, usando o renderizador DOM", e); }
   }
 
-  const s = { sid, hostId: host.id, host, term, fit, search, pane, get webgl() { return s0.webgl; }, state: "idle", tab: null, scheme: schemeOf().name,
+  const s = { sid, hostId: host.id, host, term, fit, search, pane, linkHover, get webgl() { return s0.webgl; }, state: "idle", tab: null, scheme: schemeOf().name,
               find: { caseSensitive: false, wholeWord: false, regex: false },
               ac: { line: "", clean: true, hist: [], items: [], sel: 0, dismissed: null } };
   sessions.set(sid, s);
   setupFind(s);
   setupSuggest(s);
   setupShellIntegration(s);
+  setupOsc52(s);
   $('[data-r="crumb"]', pane).onclick = () => { if (s.cwdAbs || s.cwd) copyText(s.cwdAbs || s.cwd, s.host.name, s.host.color).then(() => toast("Caminho copiado")); };
 
   // keyboard, Windows Terminal style:
@@ -371,6 +386,7 @@ function createSession(sid, host) {
     if (e.key === "F3" && !$(".findbar", s.pane).hidden) { runFind(s, !e.shiftKey); return stop(); }
     if (e.ctrlKey && e.shiftKey && k === "v") { toggleClip(); return stop(); }
     if (e.ctrlKey && k === ",") { togglePrefs(); return stop(); }
+    if (e.ctrlKey && e.shiftKey && k === "c" && !term.hasSelection()) { copyAll(s); return stop(); }
     if (e.ctrlKey && k === "c" && (e.shiftKey || term.hasSelection())) { copySel(s); return stop(); }
     if (e.ctrlKey && k === "insert") { copySel(s); return stop(); }
     if ((e.ctrlKey && k === "v") || (e.shiftKey && k === "insert")) { paste(s); return stop(); }
@@ -384,6 +400,12 @@ function createSession(sid, host) {
   $(".term", pane).addEventListener("contextmenu", (e) => {
     e.preventDefault();
     openTermMenu(s, e.clientX, e.clientY);
+  });
+  // copy on select (Windows Terminal / PuTTY style): releasing the mouse after a drag or double-click
+  // puts the selection in the Windows clipboard. Shift+drag selects even inside tmux/vim/Claude Code.
+  $(".term", pane).addEventListener("mouseup", (e) => {
+    if (e.button !== 0 || !prefs.copyOnSelect) return;
+    setTimeout(() => { if (term.hasSelection()) copySel(s, { keep: true }); }, 0);
   });
 
   term.onData((d) => { if (s.state !== "connected") return; cursorSolid(s); trackInput(s, d); invoke("write", { sessionId: s.sid, data: d }); });
@@ -403,6 +425,7 @@ function createSession(sid, host) {
   $('[data-r="off"]', pane).onclick = () => invoke("disconnect", { sessionId: s.sid });
   $('[data-r="re"]', pane).onclick = () => reconnect(s);
   $('[data-r="key"]', pane).onclick = () => installKey(s);
+  $('[data-r="copyall"]', pane).onclick = () => { copyAll(s); term.focus(); };
 
   // tab
   const tab = h("div", { class: "tab", style: `--c:${host.color}` }, `<span class="tdot"></span><span class="tname">${esc(host.name)}</span><button class="x" title="Fechar (Ctrl+Shift+W)">${I.x}</button>`);
@@ -702,6 +725,7 @@ function trackInput(s, d) {
   if (d === "\r") {
     commitLine(s);
     ac.line = ""; ac.clean = true; ac.dismissed = null;
+    ac.muxPrompt = false; // a command is starting (vim, htop…); the next prompt inside tmux turns it back on
   } else if (d === "\x7f" || d === "\b") {
     ac.line = ac.line.slice(0, -1);
   } else if (d === "\x03" || d === "\x15") { // Ctrl+C, Ctrl+U: fresh line
@@ -715,10 +739,17 @@ function trackInput(s, d) {
   updateSuggest(s);
 }
 
+/** At a shell prompt (not inside vim/htop/less)? Full-screen apps use the alternate buffer, but so does
+    tmux: there the app's prompt reports itself through tmux (OSC 6973 prompt=tmux), so suggestions
+    keep working in tmux panes and still stay out of the way of programs run inside them. */
+function atShell(s) {
+  return s.term.buffer.active.type === "normal" || !!s.ac.muxPrompt;
+}
+
 /** Remember a command once Enter is pressed, but only if it was echoed on screen (passwords aren't). */
 function commitLine(s) {
   const cmd = s.ac.line.trim();
-  if (!s.ac.clean || cmd.length < 2 || s.term.buffer.active.type !== "normal") return;
+  if (!s.ac.clean || cmd.length < 2 || !atShell(s)) return;
   const b = s.term.buffer.active, y = b.baseY + b.cursorY;
   let screen = "";
   for (let i = Math.max(0, y - 3); i <= y; i++) screen += b.getLine(i)?.translateToString(true) || "";
@@ -730,7 +761,7 @@ function updateSuggest(s) {
   const ac = s.ac;
   const q = ac.line;
   const ok = prefs.autocomplete && s.state === "connected" && ac.clean && q.trim().length >= 2 &&
-    q !== ac.dismissed && s.term.buffer.active.type === "normal" && $(".findbar", s.pane).hidden;
+    q !== ac.dismissed && atShell(s) && $(".findbar", s.pane).hidden;
   if (!ok) return hideSuggest(s);
   const starts = [], contains = [];
   for (const c of ac.hist) {
@@ -830,13 +861,68 @@ async function copyText(text, src, color) {
   addClip(text, src, color);
 }
 
-async function copySel(s) {
+async function copySel(s, { keep = false } = {}) {
   // like Windows Terminal: drop the trailing padding spaces xterm adds at the end of selected lines
   const t = s.term.getSelection().replace(/[ \t]+$/gm, "");
   if (!t) return;
+  if (keep && clips[0]?.text === t) return; // copy-on-select firing again for the same selection
   await copyText(t, s.host.name, s.host.color);
-  s.term.clearSelection();
-  toast("Copiado");
+  if (!keep) s.term.clearSelection();
+  toast(keep ? "Seleção copiada" : "Copiado");
+}
+
+/** Whole terminal text (scrollback + screen), wrapped lines joined back, blank edges trimmed. */
+function terminalText(s) {
+  const b = s.term.buffer.active, out = [];
+  for (let i = 0; i < b.length; i++) {
+    const l = b.getLine(i);
+    if (!l) continue;
+    const next = b.getLine(i + 1);
+    const t = l.translateToString(!(next && next.isWrapped)); // keep spaces at a soft-wrap point
+    if (l.isWrapped && out.length) out[out.length - 1] += t; else out.push(t);
+  }
+  while (out.length && !out[out.length - 1].trim()) out.pop();
+  while (out.length && !out[0].trim()) out.shift();
+  return out.map((x) => x.replace(/[ \t]+$/, "")).join("\n");
+}
+
+async function copyAll(s) {
+  const t = terminalText(s);
+  if (!t) return toast("Nada para copiar");
+  await copyText(t, s.host.name, s.host.color);
+  const n = t.split("\n").length;
+  toast(`Terminal copiado (${n} ${n === 1 ? "linha" : "linhas"})`);
+}
+
+/** A click on a link in the terminal: only a plain left click opens it (right click = menu, and a
+    drag that ends on a link is a selection). */
+function clickLink(e, uri) {
+  if (e && e.button !== 0) return;
+  const s = sessions.get(activeSid);
+  if (s?.term.hasSelection()) return;
+  openLink(uri);
+}
+
+/** Open a link in the user's default Windows browser (the backend only accepts http/https/mailto). */
+async function openLink(uri) {
+  try { await invoke("open_url", { url: uri }); toast("Abrindo no navegador"); }
+  catch (e) { toast(String(e || "Não foi possível abrir o link")); }
+}
+
+/** OSC 52: programs on the server (tmux, vim, Claude Code "c to copy", neovim…) set the Windows
+    clipboard. Reading the clipboard back ("?") is never answered, so a server can't see what you copied. */
+function setupOsc52(s) {
+  s.term.parser.registerOscHandler(52, (data) => {
+    const i = data.indexOf(";");
+    const b64 = i < 0 ? data : data.slice(i + 1);
+    if (!b64 || b64 === "?" || b64.length > 4_000_000) return true;
+    try {
+      const bin = atob(b64.replace(/\s+/g, ""));
+      const text = new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+      if (text) copyText(text, s.host.name, s.host.color).then(() => toast("Copiado do terminal"));
+    } catch { /* not base64: ignore */ }
+    return true;
+  });
 }
 
 async function paste(s) {
@@ -983,7 +1069,7 @@ const PREF_DEFAULT = {
   // Terminal
   font: "Geist Mono", size: 13.5, lineHeight: 1.2, letterSpacing: 0, weight: "400",
   scheme: "Liquid Glass", cursorStyle: "bar", cursorBlink: true, padding: 14, contrast: false, scrollback: 4000,
-  autocomplete: true, remoteHistory: true, smoothScroll: true, renderer: "webgl",
+  autocomplete: true, remoteHistory: true, smoothScroll: true, renderer: "webgl", copyOnSelect: true,
   // Prompt
   promptOn: true, promptStyle: "glass", promptOpacity: 30, promptTwoLines: true, promptDir: "full",
   pUser: true, pDir: true, pGit: true, pDur: true, pStatus: true, pTime: false,
@@ -1330,7 +1416,8 @@ function setupShellIntegration(s) {
     return true;
   });
   p.registerOscHandler(6973, (data) => {
-    if (data.startsWith("cwd=")) s.cwd = data.slice(4);
+    if (data.startsWith("prompt=")) s.ac.muxPrompt = data === "prompt=tmux";
+    else if (data.startsWith("cwd=")) s.cwd = data.slice(4);
     else if (data.startsWith("git=")) {
       const [branch, staged, modified, untracked, ahead, behind, conflicts] = data.slice(4).split("|");
       s.git = branch ? { branch, staged: +staged, modified: +modified, untracked: +untracked, ahead: +ahead, behind: +behind, conflicts: +conflicts } : null;
@@ -1623,6 +1710,7 @@ function tabTerminal() {
     pgroup(
       ctlSlider("padding", "Margem interna", { min: 0, max: 40, fmt: (v) => v + " px" }),
       ctlToggle("smoothScroll", "Rolagem suave", "Anima a rolagem com a roda do mouse"),
+      ctlToggle("copyOnSelect", "Copiar ao selecionar", "Soltar o mouse depois de selecionar já copia para o Windows. Shift+arrastar seleciona dentro do tmux/vim"),
       ctlSeg("scrollback", "Histórico de linhas", [[1000, "1 mil"], [4000, "4 mil"], [10000, "10 mil"], [25000, "25 mil"]], "Mais histórico = mais memória por aba aberta")),
   ];
 }
@@ -1772,8 +1860,15 @@ function openTermMenu(s, x, y) {
   closeMenu();
   const sel = s.term.hasSelection();
   const live = s.state === "connected";
+  const link = s.linkHover.uri;
   const items = [
+    ...(link ? [
+      { label: "Abrir link no navegador", icon: I.link, run: () => openLink(link) },
+      { label: "Copiar link", icon: I.copy, run: () => copyText(link, s.host.name, s.host.color).then(() => toast("Link copiado")) },
+      "-",
+    ] : []),
     { label: "Copiar", key: "Ctrl+C", icon: I.copy, off: !sel, run: () => copySel(s) },
+    { label: "Copiar tudo", key: "Ctrl+Shift+C", icon: I.copyAll, run: () => copyAll(s) },
     { label: "Colar", key: "Ctrl+V", icon: I.paste, off: !live, run: () => paste(s) },
     "-",
     { label: "Buscar", key: "Ctrl+Shift+F", icon: I.search, run: () => openFind(s) },

@@ -33,7 +33,12 @@ pasta atual (clique para copiar) e a branch, e a aba mostra o nome da pasta.
   flags, o que mostrar, cor de cada flag, comando na mesma linha ou na de baixo, pasta completa ou curta —
   com pré-visualização ao vivo. Mudanças valem para as próximas conexões.
 - **Nada é alterado no servidor:** o prompt vale só para a sessão do app (o bash é iniciado com uma
-  configuração temporária que se apaga sozinha). Funciona com bash; zsh e fish mantêm o prompt de vocês.
+  configuração temporária que se apaga quando a sessão termina). Funciona com bash; zsh e fish mantêm o prompt de vocês.
+- **tmux também:** rodando `tmux` na sessão do app, os painéis novos já abrem com o mesmo prompt, as
+  cores ficam em true color, as sugestões de comandos continuam funcionando, a roda do mouse rola, o
+  que você copia no tmux vai para o Windows e a barra de status ganha o visual do app (pílulas na cor da
+  pasta) — a menos que você já tenha personalizado a sua. Seu `~/.tmux.conf` é carregado antes; nada é
+  gravado nele. `command tmux` abre o tmux puro.
 - As setas são desenhadas pela GPU (renderizador WebGL), sem precisar instalar fontes especiais.
 - O prompt se ajusta à largura do terminal (esconde/encurta partes menos importantes), e a barra do
   terminal se adapta à largura da janela.
@@ -47,10 +52,21 @@ O app tem um clipboard próprio (botão na barra de título ou `Ctrl+Shift+V`): 
 qualquer terminal fica num histórico, e um clique cola o item no terminal ativo, ideal para levar comandos
 de uma máquina para outra. Itens podem ser fixados. O histórico fica só na memória e some ao fechar o app.
 
+- **Copiar ao selecionar:** soltar o mouse depois de selecionar já copia para o Windows (dá para
+  desligar em Personalizar → Terminal). Dentro de tmux, vim ou Claude Code, segure `Shift` ao arrastar.
+- **Copiar tudo:** botão na barra do terminal, `Ctrl+Shift+C` sem seleção, ou clique direito → Copiar tudo
+  (histórico de rolagem inteiro, com linhas quebradas reunidas).
+- **Programas do servidor copiam direto para o Windows** (OSC 52): o "c to copy" do Claude Code, o yank do
+  tmux/neovim etc. O servidor nunca consegue ler o seu clipboard.
+- **Links:** clicar numa URL (mesmo quebrada em várias linhas, ou link OSC 8) abre no navegador padrão do
+  Windows; clique direito sobre o link → Abrir / Copiar link.
+
 ## Atalhos
 | Ação | Atalho |
 | --- | --- |
-| Copiar seleção | `Ctrl+C` (com texto selecionado) · `Ctrl+Shift+C` · `Ctrl+Insert` |
+| Copiar seleção | `Ctrl+C` (com texto selecionado) · `Ctrl+Shift+C` · `Ctrl+Insert` · ou só selecionar |
+| Copiar todo o terminal | `Ctrl+Shift+C` sem seleção |
+| Abrir link | clique na URL |
 | Colar | `Ctrl+V` · `Shift+Insert` |
 | Área de transferência | `Ctrl+Shift+V` · teclas `1`–`9` colam um item com o painel aberto |
 | Menu do terminal | clique direito (copiar, colar, selecionar tudo, limpar) |

@@ -451,15 +451,15 @@ const PROMPT_KEYS: &[&str] = &[
     "c_gitd_bg", "c_gitd_fg", "c_dur_bg", "c_dur_fg", "c_err_bg", "c_err_fg", "c_time_bg", "c_time_fg", "c_ok", "c_bad",
 ];
 
-/// Remote command: if the login shell is bash, write the prompt rc to a temp file (it deletes itself
-/// on load) and start `bash --rcfile` with it; any other shell (zsh, fish…) just starts as usual.
+/// Remote command: if the login shell is bash, write the prompt rc to a temp file (removed when that
+/// shell exits; tmux panes reuse it meanwhile) and start `bash --rcfile` with it; any other shell (zsh, fish…) just starts as usual.
 /// App options become `__sshc_*` assignments, accepted only for known keys and a tiny charset.
 fn prompt_command(cfg: &HashMap<String, String>) -> String {
     let quoted = prompt_rc(cfg).replace('\'', r"'\''");
     format!(
         "case \"${{SHELL##*/}}\" in bash) ;; *) exec \"${{SHELL:-/bin/sh}}\" -l ;; esac; \
          command -v bash >/dev/null 2>&1 || exec \"${{SHELL:-/bin/sh}}\" -l; \
-         f=$(mktemp 2>/dev/null || echo \"/tmp/.sshc_rc_$$\"); \
+         f=$(mktemp \"${{TMPDIR:-/tmp}}/sshc.XXXXXXXX\" 2>/dev/null || mktemp 2>/dev/null || echo \"/tmp/sshc.rc_$$\"); \
          printf '%s\n' '{quoted}' > \"$f\" && SSHC_RC=\"$f\" exec bash --rcfile \"$f\" -i; \
          exec \"${{SHELL:-/bin/sh}}\" -l"
     )
