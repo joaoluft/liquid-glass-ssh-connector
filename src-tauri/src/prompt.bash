@@ -249,7 +249,16 @@ PS1='\n${__sshc_out}${__sshc_line2}'
 PS2='  '
 
 # keep whatever PROMPT_COMMAND the system/user already had (window title, history sync…);
-# bash 5.1+ allows it to be an array, so join all entries
-__sshc_old_pc=$(IFS=';'; printf '%s' "${PROMPT_COMMAND[*]}")
-unset PROMPT_COMMAND
+# bash 5.1+ allows it to be an array, so join all entries. Entries can be empty, start/end with ';'
+# or repeat (systemd's osc-context hook does all three inside tmux panes): an empty piece between two
+# ';' is a bash syntax error, so trim each one, skip empty/duplicate ones and any of our own.
+__sshc_old_pc=""
+for __sshc_x in "${PROMPT_COMMAND[@]}"; do
+  __sshc_x=${__sshc_x#"${__sshc_x%%[![:space:];]*}"}
+  __sshc_x=${__sshc_x%"${__sshc_x##*[![:space:];]}"}
+  case $__sshc_x in ""|*__sshc_*) continue ;; esac
+  case "; $__sshc_old_pc;" in *"; $__sshc_x;"*) continue ;; esac
+  __sshc_old_pc+="${__sshc_old_pc:+; }$__sshc_x"
+done
+unset PROMPT_COMMAND __sshc_x
 PROMPT_COMMAND='__sshc_ec=$?'"${__sshc_old_pc:+; $__sshc_old_pc}"'; __sshc_prompt'
