@@ -3,8 +3,10 @@
 # duration, exit code and time. Colors/options come from the app (validated config lines prepended to
 # this file). Folder and git state are also reported to the app with OSC 7 / OSC 6973 (invisible).
 
-# the temp rc file removes itself right away
-[ -n "$SSHC_RC" ] && rm -f -- "$SSHC_RC" 2>/dev/null
+# The temp rc file lives while the app's shell does (tmux panes reuse it, see tmux() below) and is
+# removed when that shell exits. Shells started inside tmux only read it.
+__sshc_owner=""
+if [ -n "$SSHC_RC" ]; then __sshc_owner=$SSHC_RC; export SSHC_RCFILE=$SSHC_RC; fi
 unset SSHC_RC
 
 # behave like a normal login shell: system + user profile (which usually pulls in ~/.bashrc)
@@ -13,6 +15,8 @@ if [ -f ~/.bash_profile ]; then . ~/.bash_profile
 elif [ -f ~/.bash_login ]; then . ~/.bash_login
 elif [ -f ~/.profile ]; then . ~/.profile
 fi
+# set after the profile so a user EXIT trap can't replace it
+[ -n "$__sshc_owner" ] && trap 'rm -f -- "$__sshc_owner" "$__sshc_owner.tmux" "$__sshc_owner.tmuxboot" 2>/dev/null' EXIT
 
 # defaults (overridden by the app's config lines above)
 : "${__sshc_style:=glass}" "${__sshc_two:=1}" "${__sshc_dirmode:=full}"
@@ -167,8 +171,78 @@ __sshc_prompt() {
     __sshc_line2=" "
   fi
 
-  # tell the app where we are (folder + git), invisible on screen
-  printf '\033]7;file://%s%s\007\033]6973;cwd=%s\007\033]6973;git=%s\007' "${HOSTNAME:-host}" "$PWD" "$dir" "$__sshc_graw"
+  # tell the app where we are (folder + git) and that the shell is waiting for a command; invisible.
+  # Inside tmux the sequences go through its passthrough (ESC P tmux; … ESC \, inner ESCs doubled).
+  local osc
+  printf -v osc '\033]7;file://%s%s\007\033]6973;cwd=%s\007\033]6973;git=%s\007\033]6973;prompt=%s\007' \
+    "${HOSTNAME:-host}" "$PWD" "$dir" "$__sshc_graw" "${TMUX:+tmux}"
+  if [ -n "$TMUX" ]; then printf '\033Ptmux;%s\033\\' "${osc//$'\033'/$'\033\033'}"; else printf '%s' "$osc"; fi
+}
+
+# ---------- tmux: same prompt, colors, clipboard and look as the app ----------
+# `tmux` runs with an extra session-only config (nothing is written to ~/.tmux.conf): new panes start
+# this same bash prompt, true color + OSC 52 clipboard reach the app, the prompt can talk to the app
+# through tmux (passthrough), mouse scroll works, and the status bar gets the app's look unless you
+# already styled it. Your own tmux config is still loaded first. `command tmux` skips all of this.
+__sshc_tmux_conf() {
+  local rc=$1 term=screen-256color hex fg r g b L=$'' R=$''
+  infocmp tmux-256color >/dev/null 2>&1 && term=tmux-256color
+  IFS=';' read -r r g b <<< "$__sshc_c_dir_bg"; printf -v hex '#%02x%02x%02x' "$r" "$g" "$b"
+  IFS=';' read -r r g b <<< "$__sshc_c_dir_fg"; printf -v fg '#%02x%02x%02x' "$r" "$g" "$b"
+  {
+    printf '%%if "#{||:#{==:#{default-command},},#{m:*sshc.*,#{default-command}}}"\n'
+    printf "set -g default-command '[ -r %s ] && exec bash --rcfile %s -i || exec \"\$SHELL\" -l'\n" "$rc" "$rc"
+    printf '%%endif\n'
+    printf '%%if "#{m:screen,#{default-terminal}}"\nset -g default-terminal %s\n%%endif\n' "$term"
+    printf '%s\n' \
+      "set -gq 'terminal-overrides[97]' 'xterm-256color:Tc'" \
+      "set -gq 'terminal-features[97]' 'xterm-256color:RGB:clipboard:hyperlinks:usstyle'" \
+      "set -gq set-clipboard on" \
+      "set -gq allow-passthrough on" \
+      "set -gq mouse on" \
+      '%if "#{==:#{escape-time},500}"' "set -g escape-time 10" '%endif' \
+      '%if "#{||:#{m:*green*,#{status-style}},#{@sshc_styled}}"' \
+      "set -g @sshc_styled 1" \
+      "set -g status-style 'bg=default,fg=#8b8b96'" \
+      "set -g status-left-length 40" \
+      "set -g status-left '#[fg=${hex}]${L}#[bg=${hex},fg=${fg},bold] #S #[bg=default,fg=${hex}]${R}#[default] '" \
+      "set -g status-right '#[fg=#6b6b76]#H  %H:%M '" \
+      "set -g window-status-separator ' '" \
+      "set -g window-status-format '#[fg=#6b6b76] #I #W#{?window_zoomed_flag, ⛶,} '" \
+      "set -g window-status-current-format '#[fg=${hex}]${L}#[bg=${hex},fg=${fg},bold]#I #W#{?window_zoomed_flag, ⛶,}#[bg=default,fg=${hex}]${R}#[default]'" \
+      "set -g pane-border-style 'fg=#3a3a44'" \
+      "set -g pane-active-border-style 'fg=${hex}'" \
+      "set -g message-style 'bg=default,fg=${hex},bold'" \
+      "set -g mode-style 'bg=${hex},fg=${fg}'" \
+      '%endif'
+  }
+}
+tmux() {
+  local rc=${SSHC_RCFILE:-}
+  if [ -z "$rc" ] || [ ! -r "$rc" ] || [ -n "$TMUX" ]; then command tmux "$@"; return; fi
+  # split tmux's own flags (-2 -u -L sock -S path…) from the command; -f/-c/-V: leave it alone
+  local -a pre=()
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --) shift; break ;;
+      -*[fcV]*) command tmux "${pre[@]}" "$@"; return ;;
+      -*[LST]) pre+=("$1"); [ $# -ge 2 ] && { pre+=("$2"); shift; }; shift ;;
+      -*) pre+=("$1"); shift ;;
+      *) break ;;
+    esac
+  done
+  local ours="$rc.tmux" boot="$rc.tmuxboot"
+  __sshc_tmux_conf "$rc" > "$ours" 2>/dev/null || { command tmux "${pre[@]}" "$@"; return; }
+  if command tmux "${pre[@]}" has-session 2>/dev/null; then
+    # server already running: apply on top of it (attaching clients pick up the color/clipboard features)
+    command tmux "${pre[@]}" source-file -q "$ours" 2>/dev/null
+    command tmux "${pre[@]}" "$@"
+  else
+    # new server: your config first, then ours
+    printf '%s\n' 'source-file -q /etc/tmux.conf' 'source-file -q ~/.tmux.conf' \
+      'source-file -q ~/.config/tmux/tmux.conf' "source-file -q $ours" > "$boot"
+    command tmux -f "$boot" "${pre[@]}" "$@"
+  fi
 }
 
 PS1='\n${__sshc_out}${__sshc_line2}'
